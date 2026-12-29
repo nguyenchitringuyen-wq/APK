@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>VN-RTK Mini — Sổ tay đo điểm GPS & VN-2000</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-primary: #0b1120;
+      --bg-card: #111827;
+      --bg-elevated: #1e293b;
+      --border-color: #334155;
+      --accent: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+    }
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-primary);
+      color: #f8fafc;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      overscroll-behavior-y: contain;
+    }
+    .font-mono-coord {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    /* High-contrast light outdoor theme toggle */
+    body.outdoor-mode {
+      --bg-primary: #f1f5f9;
+      --bg-card: #ffffff;
+      --bg-elevated: #e2e8f0;
+      --border-color: #94a3b8;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    body.outdoor-mode .card-box {
+      background-color: #ffffff;
+      border-color: #94a3b8;
+      color: #0f172a;
+    }
+    body.outdoor-mode .sub-box {
+      background-color: #e2e8f0;
+      border-color: #cbd5e1;
+      color: #0f172a;
+    }
+    body.outdoor-mode .text-muted {
+      color: #475569 !important;
+    }
+    body.outdoor-mode .nav-bar {
+      background-color: #ffffff;
+      border-top-color: #cbd5e1;
+    }
+    body.outdoor-mode .input-field {
+      background-color: #f8fafc;
+      border-color: #64748b;
+      color: #0f172a;
+    }
+    body.outdoor-mode .header-bar {
+      background-color: #0f172a;
+      color: #ffffff;
+    }
+    /* Safe area for bottom nav */
+    .pb-safe { padding-bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
+    .nav-bar { padding-bottom: env(safe-area-inset-bottom); }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.9; }
+      50% { transform: scale(1.08); opacity: 0.5; }
+      100% { transform: scale(0.95); opacity: 0.9; }
+    }
+    .pulse-dot { animation: pulse-ring 1.6s ease-in-out infinite; }
+    canvas#mapCanvas {
+      touch-action: none;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP STATUS HEADER -->
+  <header class="header-bar sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-700 px-3 py-2.5">
+    <div class="max-w-lg mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>
+            <circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/>
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-sm font-extrabold tracking-tight text-white">VN-RTK Mini</h1>
+            <span id="statusBadge" class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">Chờ GPS</span>
+          </div>
+          <p id="headerSubtitle" class="text-[11px] text-slate-400 truncate">KTT 108°00' (Quảng Ngãi) • TM-3</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div class="text-right pr-1">
+          <div class="text-[10px] text-slate-400 uppercase leading-none">Sai số</div>
+          <div id="headerAccuracy" class="font-mono-coord text-sm font-bold text-amber-400 leading-tight">±-- m</div>
+        </div>
+        <button id="themeToggleBtn" title="Chế độ ngoài trời / ban đêm" class="p-2 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 active:scale-95">
+          <svg id="themeIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-2xl border border-emerald-300/40 max-w-[92vw] text-center transition-all"></div>
+
+  <!-- MAIN CONTENT AREA -->
+  <main class="flex-1 w-full max-w-lg mx-auto px-3 pt-3 pb-safe">
+
+    <!-- ==================== TAB 1: ĐO ĐIỂM ==================== -->
+    <section id="tab-measure" class="space-y-3">
+
+      <!-- GPS Control Row -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <button id="toggleGpsBtn" class="flex-1 py-2.5 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white active:scale-[0.98] transition">
+            <span id="gpsDot" class="w-2.5 h-2.5 rounded-full bg-white"></span>
+            <span id="toggleGpsLabel">Bật theo dõi GPS</span>
+          </button>
+          <button id="avgBtn" class="py-2.5 px-3 rounded-xl font-bold text-sm bg-amber-600 hover:bg-amber-500 text-white active:scale-[0.98] transition flex items-center gap-1.5 shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+            <span id="avgBtnLabel">TB 5s</span>
+          </button>
+        </div>
+        <div id="gpsPermissionBanner" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-800/90 border border-slate-700 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="permDot" class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
+            <span id="permStatusText" class="text-slate-300 truncate">Quyền GPS: Đang kiểm tra...</span>
+          </div>
+          <button id="openGpsSettingsBtn" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-sky-600/30 border border-sky-400/50 text-sky-300 shrink-0 active:scale-95">
+            Cài đặt GPS
+          </button>
+        </div>
+      </div>
+
+      <!-- Averaging Progress Bar (hidden when idle) -->
+      <div id="avgProgressWrap" class="hidden card-box bg-amber-950/60 border border-amber-500/60 rounded-xl p-2.5">
+        <div class="flex justify-between text-xs font-semibold text-amber-300 mb-1">
+          <span id="avgProgressText">Đang lấy trung bình GNSS...</span>
+          <span id="avgProgressCount">0 mẫu</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="avgProgressBar" class="h-full bg-amber-400 transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- VN-2000 COORDINATE DISPLAY (HERO) -->
+      <div class="card-box bg-slate-900 border-2 border-emerald-500/50 rounded-2xl p-3.5 shadow-lg">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Hệ tọa độ VN-2000 (TM-3)</span>
+          <span id="vn2000ZoneLabel" class="text-[11px] font-mono-coord text-muted text-slate-400">KTT: 108°00'</span>
+        </div>
+
+        <div class="space-y-2">
+          <div class="sub-box bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2 flex items-baseline justify-between gap-2">
+            <span class="text-xs font-bold text-emerald-400 uppercase shrink-0">X (Bắc)</span>
+            <span id="vnX" class="font-mono-coord text-2xl sm:text-3xl font-bold tracking-tight">-------.---</span>
+          </div>
+          <div class="sub-box bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2 flex items-baseline justify-between gap-2">
+            <span class="text-xs font-bold text-sky-400 uppercase shrink-0">Y (Đông)</span>
+            <span id="vnY" class="font-mono-coord text-2xl sm:text-3xl font-bold tracking-tight">------.---</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="sub-box bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2 flex items-baseline justify-between gap-1">
+              <span class="text-xs font-bold text-amber-400 uppercase">H (m)</span>
+              <span id="vnH" class="font-mono-coord text-lg font-bold">---.--</span>
+            </div>
+            <div class="sub-box bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2 flex items-baseline justify-between gap-1">
+              <span class="text-xs font-bold text-purple-400 uppercase">Tín hiệu</span>
+              <span id="signalText" class="text-sm font-bold text-muted text-slate-300">--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- WGS84 compact strip -->
+        <div class="mt-2.5 pt-2 border-t border-slate-700/70 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] font-mono-coord text-muted text-slate-400">
+          <span>WGS84 Lat: <strong id="wgsLat" class="text-slate-200">--.------</strong></span>
+          <span>Lon: <strong id="wgsLon" class="text-slate-200">---.------</strong></span>
+        </div>
+      </div>
+
+      <!-- POINT INPUT & SAVE FORM -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl p-3.5 space-y-2.5">
+        <div class="grid grid-cols-5 gap-2">
+          <div class="col-span-2">
+            <label for="pointName" class="block text-[11px] font-semibold text-muted text-slate-400 mb-1 uppercase">Tên điểm</label>
+            <input id="pointName" type="text" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2.5 text-base font-bold font-mono-coord focus:outline-none focus:border-emerald-400" placeholder="D1" />
+          </div>
+          <div class="col-span-3">
+            <label for="pointNote" class="block text-[11px] font-semibold text-muted text-slate-400 mb-1 uppercase">Mã / Ghi chú</label>
+            <input id="pointNote" type="text" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2.5 text-sm font-medium focus:outline-none focus:border-emerald-400" placeholder="Tim đường, cống, mốc..." />
+          </div>
+        </div>
+
+        <!-- Quick code chips -->
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-code="Tim đường" class="code-chip text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 active:bg-emerald-600">Tim đường</button>
+          <button type="button" data-code="Mép đường" class="code-chip text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 active:bg-emerald-600">Mép đường</button>
+          <button type="button" data-code="Cống" class="code-chip text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 active:bg-emerald-600">Cống</button>
+          <button type="button" data-code="Hố ga" class="code-chip text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 active:bg-emerald-600">Hố ga</button>
+          <button type="button" data-code="Mốc" class="code-chip text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 active:bg-emerald-600">Mốc</button>
+          <button type="button" data-code="Hiện trạng" class="code-chip text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 active:bg-emerald-600">Hiện trạng</button>
+        </div>
+
+        <!-- BIG SAVE BUTTON -->
+        <button id="savePointBtn" class="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-lg tracking-wide shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 transition">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          LƯU ĐIỂM HIỆN TẠI
+        </button>
+
+        <div class="flex items-center justify-between text-xs text-muted text-slate-400 pt-0.5">
+          <span id="savedCountInfo">Đã lưu: 0 điểm</span>
+          <span id="lastSavedInfo">Chưa có điểm nào</span>
+        </div>
+      </div>
+
+      <!-- GPS WARNING NOTE -->
+      <div class="text-[11px] leading-relaxed text-muted text-slate-400 px-1">
+        <strong class="text-amber-400">Lưu ý:</strong> Ứng dụng dùng chip GPS nội của điện thoại (sai số thực tế ±1–5m tùy bầu trời/vật cản). Nên đứng yên và bấm <strong>TB 5s</strong> để ổn định tọa độ trước khi lưu.
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: SƠ ĐỒ / DẪN ĐƯỜNG ==================== -->
+    <section id="tab-map" class="hidden space-y-3">
+
+      <!-- Offline Canvas Plotter -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden">
+        <div class="px-3 py-2 border-b border-slate-700 flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold">Sơ đồ tọa độ XY (VN-2000 Offline)</h2>
+            <p class="text-[10px] text-muted text-slate-400">Chạm kéo để di chuyển • Nút dưới để căn khung</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="toggleLinesBtn" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-800 border border-slate-600 text-emerald-400">Nối tuyến: BẬT</button>
+            <button id="fitMapBtn" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-800 border border-slate-600 text-slate-200">Căn khung</button>
+          </div>
+        </div>
+        <div class="relative w-full h-72 bg-slate-950">
+          <canvas id="mapCanvas"></canvas>
+          <div class="absolute bottom-2 right-2 flex flex-col gap-1">
+            <button id="zoomInBtn" class="w-8 h-8 rounded-lg bg-slate-800/90 border border-slate-600 text-white font-bold text-lg leading-none">+</button>
+            <button id="zoomOutBtn" class="w-8 h-8 rounded-lg bg-slate-800/90 border border-slate-600 text-white font-bold text-lg leading-none">−</button>
+          </div>
+          <div id="mapLegend" class="absolute top-2 left-2 bg-slate-900/80 border border-slate-700 rounded-lg px-2 py-1 text-[10px] text-slate-300 space-y-0.5 pointer-events-none">
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-400"></span> Vị trí hiện tại</div>
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Điểm đã lưu</div>
+            <div class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Điểm đích (Stake-out)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Distance between 2 points -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400">Tính khoảng cách 2 điểm</h3>
+          <span id="distResult" class="font-mono-coord text-sm font-bold text-emerald-400">-- m</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <select id="distPtA" class="input-field bg-slate-800 border border-slate-600 rounded-xl px-2.5 py-2 text-xs font-semibold"></select>
+          <select id="distPtB" class="input-field bg-slate-800 border border-slate-600 rounded-xl px-2.5 py-2 text-xs font-semibold"></select>
+        </div>
+      </div>
+
+      <!-- Simple Stake-out / Navigation -->
+      <div class="card-box bg-slate-900 border border-rose-500/40 rounded-2xl p-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-rose-400">Dẫn đường / Bố trí điểm (Stake-out)</h3>
+          <button id="clearStakeBtn" class="text-[11px] font-semibold text-slate-400 hover:text-white">Hủy đích</button>
+        </div>
+
+        <select id="stakeSelect" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm font-semibold">
+          <option value="">-- Chọn điểm đã lưu / tham chiếu --</option>
+        </select>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold text-muted text-slate-400 uppercase mb-0.5">X đích (Bắc)</label>
+            <input id="stakeX" type="number" step="0.001" placeholder="1670000.000" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-2.5 py-2 text-sm font-mono-coord" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold text-muted text-slate-400 uppercase mb-0.5">Y đích (Đông)</label>
+            <input id="stakeY" type="number" step="0.001" placeholder="580000.000" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-2.5 py-2 text-sm font-mono-coord" />
+          </div>
+        </div>
+
+        <div class="sub-box bg-slate-800/90 border border-slate-700 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-muted text-slate-300 uppercase">Khoảng cách ngang (dL)</span>
+            <span id="stakeDist" class="font-mono-coord text-2xl font-extrabold text-rose-400">--.-- m</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs font-mono-coord">
+            <div class="bg-slate-900/70 rounded-lg px-2.5 py-2 border border-slate-700">
+              <div class="text-[10px] text-slate-400">dX (Bắc/Nam)</div>
+              <div id="stakeDX" class="font-bold text-sm text-emerald-400">--</div>
+            </div>
+            <div class="bg-slate-900/70 rounded-lg px-2.5 py-2 border border-slate-700">
+              <div class="text-[10px] text-slate-400">dY (Đông/Tây)</div>
+              <div id="stakeDY" class="font-bold text-sm text-sky-400">--</div>
+            </div>
+          </div>
+          <p id="stakeGuide" class="text-[11px] text-muted text-slate-400 mt-2 text-center">Chọn điểm đích và bật GPS để xem hướng di chuyển.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: DANH SÁCH ==================== -->
+    <section id="tab-list" class="hidden space-y-3">
+
+      <!-- Export / Import Action Bar -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl p-3 space-y-2">
+        <div class="grid grid-cols-3 gap-2">
+          <button id="exportCsvBtn" class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex flex-col items-center gap-1 active:scale-95">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Xuất CSV
+          </button>
+          <button id="exportDxfBtn" class="py-2.5 px-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex flex-col items-center gap-1 active:scale-95">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            Xuất DXF
+          </button>
+          <button id="copyAllBtn" class="py-2.5 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex flex-col items-center gap-1 active:scale-95">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy bảng
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 pt-1">
+          <label for="importCsvInput" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 border border-slate-600 text-slate-200 text-xs font-semibold text-center cursor-pointer active:bg-slate-700">
+            + Nhập CSV điểm tham chiếu
+          </label>
+          <input id="importCsvInput" type="file" accept=".csv,.txt" class="hidden" />
+          <button id="clearAllBtn" class="py-2 px-3 rounded-xl bg-rose-950/70 border border-rose-500/50 text-rose-300 text-xs font-bold active:bg-rose-900">Xóa hết</button>
+        </div>
+      </div>
+
+      <!-- Points List Container -->
+      <div class="flex items-center justify-between px-1">
+        <span class="text-xs font-bold uppercase text-muted text-slate-400">Danh sách điểm (<span id="listCount">0</span>)</span>
+        <span class="text-[11px] text-muted text-slate-400">Tự động lưu localStorage</span>
+      </div>
+
+      <div id="pointsList" class="space-y-2">
+        <!-- Rendered dynamically -->
+      </div>
+
+      <div id="emptyListState" class="card-box bg-slate-900 border border-dashed border-slate-700 rounded-2xl p-8 text-center text-muted text-slate-400 text-sm">
+        Chưa có điểm nào được lưu.<br/>Chuyển sang tab <strong>Đo điểm</strong> để bắt đầu.
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: CÀI ĐẶT ==================== -->
+    <section id="tab-settings" class="hidden space-y-3">
+
+      <!-- Projection Settings -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-emerald-400">Hệ tọa độ VN-2000 (TM-3, k₀ = 0.9999)</h2>
+
+        <div>
+          <label for="provinceSelect" class="block text-xs font-semibold text-muted text-slate-300 mb-1">Chọn tỉnh / Kinh tuyến trục (KTT)</label>
+          <select id="provinceSelect" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2.5 text-sm font-semibold"></select>
+        </div>
+
+        <div id="customKttWrap" class="hidden">
+          <label for="customKttInput" class="block text-xs font-semibold text-muted text-slate-300 mb-1">Nhập KTT thủ công (độ thập phân, ví dụ 108.00)</label>
+          <input id="customKttInput" type="number" step="0.001" value="108.00" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2.5 text-sm font-mono-coord" />
+        </div>
+
+        <div class="sub-box bg-slate-800/80 border border-slate-700 rounded-xl p-2.5 text-[11px] font-mono-coord text-muted text-slate-300 space-y-0.5">
+          <div>Ellipsoid: WGS-84 (a = 6378137.0, 1/f = 298.257223563)</div>
+          <div>Múi chiếu: 3° (k₀ = 0.9999, E₀ = 500000 m, N₀ = 0 m)</div>
+          <div>7 tham số (TT 973/2001/TT-TCĐC):</div>
+          <div class="text-emerald-400">dX=-191.904, dY=-39.303, dZ=-111.450</div>
+          <div class="text-emerald-400">rX=-0.009288", rY=0.019755", rZ=-0.004274", ds=0.2529 ppm</div>
+        </div>
+      </div>
+
+      <!-- Measurement Defaults -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-sky-400">Cài đặt đo đạc</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="prefixInput" class="block text-xs font-semibold text-muted text-slate-300 mb-1">Tiền tố tên điểm</label>
+            <input id="prefixInput" type="text" value="D" maxlength="6" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm font-bold font-mono-coord" />
+          </div>
+          <div>
+            <label for="avgSecondsInput" class="block text-xs font-semibold text-muted text-slate-300 mb-1">Thời gian TB (giây)</label>
+            <select id="avgSecondsInput" class="input-field w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm font-semibold">
+              <option value="5">5 giây</option>
+              <option value="8">8 giây</option>
+              <option value="10">10 giây</option>
+            </select>
+          </div>
+        </div>
+        <button id="saveSettingsBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm active:scale-[0.98]">Lưu cấu hình</button>
+      </div>
+
+      <!-- Add to Home Screen Guide -->
+      <div class="card-box bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-2">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-amber-400">Cài lên màn hình chính Android</h2>
+        <ol class="list-decimal list-inside text-xs leading-relaxed text-muted text-slate-300 space-y-1">
+          <li>Mở file hoặc đường dẫn ứng dụng này bằng <strong>Google Chrome</strong> trên điện thoại Android.</li>
+          <li>Bấm vào biểu tượng <strong>⋮ (3 chấm)</strong> ở góc trên bên phải trình duyệt.</li>
+          <li>Chọn <strong>"Thêm vào màn hình chính"</strong> (hoặc <em>Cài đặt ứng dụng</em>).</li>
+          <li>Xác nhận <strong>Thêm</strong> → biểu tượng <strong>VN-RTK Mini</strong> sẽ xuất hiện như một app độc lập để mở nhanh ngoài thực địa.</li>
+        </ol>
+      </div>
+
+      <div class="text-center text-[11px] text-muted text-slate-500 pb-2">
+        VN-RTK Mini v1.0 • Chạy 100% offline trên trình duyệt Android
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL EDIT / CONFIRM (NO alert/confirm) -->
+  <div id="modalOverlay" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="card-box bg-slate-900 border border-slate-600 rounded-2xl w-full max-w-sm p-4 space-y-3 shadow-2xl">
+      <h3 id="modalTitle" class="text-base font-bold">Xác nhận</h3>
+      <div id="modalBody" class="text-sm text-muted text-slate-300"></div>
+      <div id="modalActions" class="flex justify-end gap-2 pt-1"></div>
+    </div>
+  </div>
+
+  <!-- ANDROID GPS SETTINGS BOTTOM SHEET / MODAL -->
+  <div id="gpsSettingsModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="card-box bg-slate-900 border border-sky-500/50 rounded-2xl w-full max-w-md p-4 space-y-3 shadow-2xl max-h-[88vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/40">Android GPS</span>
+          <h3 id="gpsModalTitle" class="text-base font-extrabold mt-1">Bật GPS & Quyền vị trí trên điện thoại</h3>
+        </div>
+        <button id="closeGpsModalBtn" type="button" class="p-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-300 text-xs font-bold">✕</button>
+      </div>
+
+      <p id="gpsModalReason" class="text-xs text-slate-300 leading-relaxed bg-slate-800/80 border border-slate-700 rounded-xl p-2.5">
+        Trình duyệt cần quyền Vị trí và GPS thiết bị đang bật để đo tọa độ VN-2000.
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <button id="launchLocationSettingsBtn" type="button" class="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold active:scale-[0.98]">
+          Mở Cài đặt vị trí (Android)
+        </button>
+        <button id="launchAppSettingsBtn" type="button" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold active:scale-[0.98]">
+          Mở Cài đặt ứng dụng
+        </button>
+      </div>
+
+      <div class="sub-box bg-slate-800/80 border border-slate-700 rounded-xl p-3 space-y-1.5 text-xs text-slate-200">
+        <div class="font-bold text-amber-400">Hướng dẫn nhanh (Chrome / OneUI / OriginOS):</div>
+        <ol class="list-decimal list-inside space-y-1 text-[11px] text-slate-300">
+          <li>Vuốt thanh trạng thái xuống → bật biểu tượng <strong>Vị trí / GPS</strong>.</li>
+          <li>Vào <strong>Cài đặt → Vị trí → Quyền ứng dụng</strong> (hoặc <strong>Ứng dụng → Chrome → Quyền</strong>).</li>
+          <li>Chọn <strong>Vị trí</strong> → bấm <strong>Cho phép chỉ khi dùng ứng dụng</strong> (bật <em>Vị trí chính xác</em> nếu có).</li>
+        </ol>
+        <div class="pt-1 flex items-center justify-between gap-2">
+          <code id="adbCmdText" class="text-[10px] font-mono-coord text-emerald-300 truncate">adb shell am start -a android.settings.LOCATION_SOURCE_SETTINGS</code>
+          <button id="copyGpsGuideBtn" type="button" class="text-[11px] font-bold px-2 py-1 rounded bg-slate-700 text-white shrink-0">Sao chép</button>
+        </div>
+      </div>
+
+      <div id="gpsLaunchFallbackNote" class="hidden text-[11px] text-amber-300 bg-amber-950/50 border border-amber-500/40 rounded-xl p-2.5"></div>
+
+      <div class="flex items-center gap-2 pt-1">
+        <button id="retryGpsAfterSettingsBtn" type="button" class="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm active:scale-[0.98]">
+          Đã bật xong — Thử lại GPS
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAVIGATION BAR -->
+<nav class="nav-bar fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 bg-slate-900 border-t border-slate-700 text-xs font-bold">
+<button data-tab="measure" class="py-4">Đo điểm</button><button data-tab="map" class="py-4">Sơ đồ</button><button data-tab="list" class="py-4">Danh sách</button><button data-tab="settings" class="py-4">Cài đặt</button></nav>
+<script>
+const $=id=>document.getElementById(id);
+const PROV=[['Quảng Ngãi (cũ)',108],['Kon Tum (cũ) - Quảng Ngãi mới',107.5],['Gia Lai (cũ)',108.5],['Bình Định (cũ)',108.25],['Đà Nẵng / Quảng Nam (cũ)',107.75],['Đắk Lắk (cũ)',108.5],['TP.HCM (cũ)',105.75],['Hà Nội',105],['Tùy chỉnh',null]];
+function load(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){showToast('Không lưu được vào bộ nhớ máy!')}}
+const state={watchId:null,tracking:false,activeTab:'measure',pos:null,avg:null,lines:true,zoom:1,
+ points:load('rtk_points',[]),cfg:load('rtk_cfg',{prov:0,ktt:108,prefix:'D',avg:5})};
+
+// WGS84 -> VN-2000 (7 tham số, QĐ 05/2007/QĐ-BTNMT), chiếu TM 3°
+function toVN(lat,lon,h,ktt){
+ const a=6378137,e2=0.00669437999014,r=Math.PI/180,s=r/3600,p=lat*r,l=lon*r;
+ const N=a/Math.sqrt(1-e2*Math.sin(p)**2);
+ const x=(N+h)*Math.cos(p)*Math.cos(l)+191.90441429,y=(N+h)*Math.cos(p)*Math.sin(l)+39.30318279,z=(N*(1-e2)+h)*Math.sin(p)+111.45032835;
+ const rx=-0.00928836*s,ry=0.01975479*s,rz=-0.00427372*s,k=1.000000252906278;
+ const X=(x-rz*y+ry*z)/k,Y=(rz*x+y-rx*z)/k,Z=(-ry*x+rx*y+z)/k;
+ const P=Math.hypot(X,Y),lam=Math.atan2(Y,X);let f=Math.atan2(Z,P*(1-e2));
+ for(let i=0;i<5;i++){const n=a/Math.sqrt(1-e2*Math.sin(f)**2);f=Math.atan2(Z+e2*n*Math.sin(f),P)}
+ const ep=e2/(1-e2),n=a/Math.sqrt(1-e2*Math.sin(f)**2),T=Math.tan(f)**2,C=ep*Math.cos(f)**2,q=(lam-ktt*r)*Math.cos(f);
+ const M=a*((1-e2/4-3*e2**2/64-5*e2**3/256)*f-(3*e2/8+3*e2**2/32+45*e2**3/1024)*Math.sin(2*f)+(15*e2**2/256+45*e2**3/1024)*Math.sin(4*f)-(35*e2**3/3072)*Math.sin(6*f));
+ return {x:0.9999*(M+n*Math.tan(f)*(q*q/2+(5-T+9*C+4*C*C)*q**4/24+(61-58*T+T*T+600*C-330*ep)*q**6/720)),
+         y:500000+0.9999*n*(q+(1-T+C)*q**3/6+(5-18*T+T*T+72*C-58*ep)*q**5/120)};
+}
+function showToast(m,type){const t=$('toast');t.textContent=m;t.classList.remove('hidden');t.style.cssText='display:block;opacity:1;position:fixed;top:70px;left:16px;right:16px;z-index:60;padding:12px;border-radius:12px;color:#fff;background:'+(type==='error'?'#be123c':'#047857');clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',3000)}
+
+    function handleGeoError(err) {
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = 'Lỗi GPS';
+      badge.className = 'text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400';
+      const msgs = {
+        1: 'Bạn chưa cấp quyền Vị trí (GPS) cho trình duyệt.',
+        2: 'Không tìm thấy tín hiệu GPS. Hãy ra nơi thoáng trời hoặc bật GPS.',
+        3: 'Hết thời gian chờ tín hiệu GPS.'
+      };
+      const msg = msgs[err.code] || 'Không thể lấy vị trí GPS.';
+      showToast(msg, 'error');
+      refreshPermissionStatus();
+      if (err.code === 1 || err.code === 2) {
+        stopTracking();
+        openGpsSettingsModal(msg);
+      }
+    }
+
+    async function refreshPermissionStatus() {
+      const dot = document.getElementById('permDot');
+      const txt = document.getElementById('permStatusText');
+      if (!navigator.permissions || !navigator.permissions.query) {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        txt.textContent = 'Quyền GPS: Kiểm tra khi bấm Bật';
+        return 'unknown';
+      }
+      try {
+        const res = await navigator.permissions.query({ name: 'geolocation' });
+        if (res.state === 'granted') {
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
+          txt.textContent = 'Quyền GPS: Đã cấp quyền';
+        } else if (res.state === 'denied') {
+          dot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+          txt.textContent = 'Quyền GPS: Đang bị chặn (Cần mở Cài đặt)';
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+          txt.textContent = 'Quyền GPS: Chưa cấp (Sẽ hỏi khi bật)';
+        }
+        res.onchange = () => refreshPermissionStatus();
+        return res.state;
+      } catch (e) {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        txt.textContent = 'Quyền GPS: Không rõ trạng thái';
+        return 'unknown';
+      }
+    }
+
+    function openGpsSettingsModal(reasonText) {
+      if (reasonText) {
+        document.getElementById('gpsModalReason').textContent = reasonText;
+      }
+      document.getElementById('gpsLaunchFallbackNote').classList.add('hidden');
+      document.getElementById('gpsSettingsModal').classList.remove('hidden');
+    }
+
+    function closeGpsSettingsModal() {
+      document.getElementById('gpsSettingsModal').classList.add('hidden');
+    }
+
+    function tryLaunchAndroidSettings(candidates, label) {
+      const note = document.getElementById('gpsLaunchFallbackNote');
+      let launched = false;
+      for (const uri of candidates) {
+        try {
+          const a = document.createElement('a');
+          a.href = uri;
+          a.rel = 'noopener noreferrer';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          launched = true;
+          break;
+        } catch (e) {
+          // Continue to next fallback URI
+        }
+      }
+      note.classList.remove('hidden');
+      note.textContent = launched
+        ? `Đã gửi yêu cầu mở ${label}. Nếu Android/Chrome chặn chuyển trang trực tiếp (đặc biệt khi mở file://), hãy vuốt thanh trạng thái bật Vị trí hoặc vào Cài đặt → Vị trí / Quyền ứng dụng → Chrome.`
+        : `Trình duyệt chặn mở ${label} tự động. Hãy mở Cài đặt điện thoại → Vị trí / Quyền ứng dụng → Chrome để bật GPS.`;
+    }
+
+    function copyTextFallback(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch (e) {
+        showToast('Không thể sao chép trên thiết bị này.', 'error');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function startTracking() {
+      if (!navigator.geolocation) {
+        showToast('Trình duyệt không hỗ trợ GPS Geolocation.', 'error');
+        openGpsSettingsModal('Thiết bị hoặc trình duyệt hiện tại không hỗ trợ Geolocation API.');
+        return;
+      }
+      if (state.watchId !== null) return;
+
+      // Request permission / initial fix first so denied or off-GPS states surface cleanly
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          handlePosition(pos);
+          refreshPermissionStatus();
+        },
+        (err) => {
+          handleGeoError(err);
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+      );
+
+      state.watchId = navigator.geolocation.watchPosition(handlePosition, handleGeoError, {
+        enableHighAccuracy: true,
+        maximumAge: 1000,
+        timeout: 15000
+      });
+      state.tracking = true;
+      document.getElementById('toggleGpsLabel').textContent = 'Đang theo dõi GPS';
+      document.getElementById('toggleGpsBtn').className = 'flex-1 py-2.5 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 bg-rose-600 hover:bg-rose-500 text-white active:scale-[0.98] transition';
+      document.getElementById('gpsDot').className = 'w-2.5 h-2.5 rounded-full bg-white pulse-dot';
+    }
+
+function stopTracking(){
+ if(state.watchId!==null)navigator.geolocation.clearWatch(state.watchId);
+ state.watchId=null;state.tracking=false;state.pos=null;
+ $('toggleGpsLabel').textContent='Bật theo dõi GPS';$('gpsDot').classList.remove('pulse-dot');
+ $('toggleGpsBtn').className='flex-1 py-2.5 px-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 bg-emerald-600 text-white';
+}
+function handlePosition(g){
+ const c=g.coords;state.pos={lat:c.latitude,lon:c.longitude,h:c.altitude,acc:c.accuracy,t:g.timestamp};
+ if(state.avg&&!state.avg.s.some(o=>o.t===g.timestamp))state.avg.s.push(state.pos);
+ showPos(state.pos);$('statusBadge').textContent='Đang đo';
+}
+function showPos(p){
+ const v=toVN(p.lat,p.lon,p.h||0,state.cfg.ktt);
+ $('vnX').textContent=v.x.toFixed(3);$('vnY').textContent=v.y.toFixed(3);$('vnH').textContent=p.h==null?'--':p.h.toFixed(2);
+ $('wgsLat').textContent=p.lat.toFixed(7);$('wgsLon').textContent=p.lon.toFixed(7);
+ $('headerAccuracy').textContent='±'+p.acc.toFixed(1)+' m';$('signalText').textContent=p.acc<=5?'Tốt':p.acc<=12?'Trung bình':'Yếu';
+ updateStake();if(state.activeTab==='map')resizeCanvas();
+}
+function startAveraging(){
+ if(!state.tracking){showToast('Hãy bật GPS trước','error');return}
+ if(state.avg)return;
+ const dur=state.cfg.avg*1000,t0=Date.now();state.avg={s:[]};$('avgProgressWrap').classList.remove('hidden');
+ const timer=setInterval(()=>{
+  const q=(Date.now()-t0)/dur,s=state.avg.s;
+  $('avgProgressBar').style.width=Math.min(100,q*100)+'%';$('avgProgressCount').textContent=s.length+' mẫu';
+  if(q<1)return;
+  clearInterval(timer);state.avg=null;$('avgProgressWrap').classList.add('hidden');
+  if(!s.length){showToast('Không nhận được mẫu nào, hãy thử lại','error');return}
+  const m=k=>s.reduce((a,o)=>a+o[k],0)/s.length;
+  const p={lat:m('lat'),lon:m('lon'),h:s.every(o=>o.h!=null)?m('h'):null,acc:m('acc')};
+  savePoint(p,s.length);showPos(p);
+ },200);
+}
+function savePoint(p,n){
+ if(!p){showToast('Chưa có vị trí GPS','error');return}
+ const v=toVN(p.lat,p.lon,p.h||0,state.cfg.ktt);let i=1;
+ while(state.points.some(o=>o.name===state.cfg.prefix+i))i++;
+ const name=$('pointName').value.trim()||state.cfg.prefix+i;
+ state.points.push({name,x:v.x,y:v.y,h:p.h,note:$('pointNote').value.trim()});
+ $('pointName').value='';store('rtk_points',state.points);renderAll();showToast('Đã lưu '+name+(n?' (TB '+n+' mẫu)':''));
+}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function renderAll(){
+ const P=state.points,last=P[P.length-1];
+ $('savedCountInfo').textContent='Đã lưu: '+P.length+' điểm';$('listCount').textContent=P.length;
+ $('lastSavedInfo').textContent=last?'Mới nhất: '+last.name:'Chưa có điểm nào';
+ $('emptyListState').classList.toggle('hidden',P.length>0);
+ $('pointsList').innerHTML=P.map((o,i)=>`<div class="card-box bg-slate-900 border border-slate-700 rounded-xl p-2 text-xs flex justify-between gap-2"><div><b>${esc(o.name)}</b> ${esc(o.note)}<br>X ${o.x.toFixed(3)} · Y ${o.y.toFixed(3)}</div><button data-del="${i}" class="text-rose-400 px-2">Xóa</button></div>`).join('');
+ const opts=P.map((o,i)=>`<option value="${i}">${esc(o.name)}</option>`).join('');
+ $('distPtA').innerHTML=$('distPtB').innerHTML=opts;
+ $('stakeSelect').innerHTML='<option value="">-- Chọn điểm --</option>'+opts;
+ updateDist();if(state.activeTab==='map')resizeCanvas();
+}
+function updateDist(){const a=state.points[$('distPtA').value],b=state.points[$('distPtB').value];$('distResult').textContent=a&&b?Math.hypot(a.x-b.x,a.y-b.y).toFixed(2)+' m':'-- m'}
+function updateStake(){
+ const x=parseFloat($('stakeX').value),y=parseFloat($('stakeY').value),p=state.pos;
+ if(!p||isNaN(x)||isNaN(y)){$('stakeDist').textContent='--.-- m';$('stakeDX').textContent=$('stakeDY').textContent='--';return}
+ const v=toVN(p.lat,p.lon,p.h||0,state.cfg.ktt),dx=x-v.x,dy=y-v.y;
+ $('stakeDist').textContent=Math.hypot(dx,dy).toFixed(2)+' m';$('stakeDX').textContent=dx.toFixed(2);$('stakeDY').textContent=dy.toFixed(2);
+ $('stakeGuide').textContent=`Đi về ${dx>=0?'Bắc':'Nam'} ${Math.abs(dx).toFixed(1)} m, ${dy>=0?'Đông':'Tây'} ${Math.abs(dy).toFixed(1)} m`;
+}
+function resizeCanvas(){
+ const c=$('mapCanvas'),w=c.clientWidth||320,h=c.clientHeight||320;c.width=w;c.height=h;
+ const g=c.getContext('2d'),P=state.points,me=state.pos&&toVN(state.pos.lat,state.pos.lon,0,state.cfg.ktt),all=me?[...P,me]:P;
+ if(!all.length)return;
+ const X=all.map(o=>o.x),Y=all.map(o=>o.y),cx=(Math.max(...X)+Math.min(...X))/2,cy=(Math.max(...Y)+Math.min(...Y))/2;
+ const k=state.zoom*(Math.min(w,h)-60)/Math.max(10,Math.max(...X)-Math.min(...X),Math.max(...Y)-Math.min(...Y));
+ const at=o=>[w/2+(o.y-cy)*k,h/2-(o.x-cx)*k];
+ g.strokeStyle='#38bdf8';g.font='12px sans-serif';
+ if(state.lines&&P.length>1){g.beginPath();P.forEach(o=>g.lineTo(...at(o)));g.stroke()}
+ const dot=(o,col,t)=>{const [a,b]=at(o);g.fillStyle=col;g.beginPath();g.arc(a,b,5,0,7);g.fill();g.fillText(t,a+7,b-5)};
+ P.forEach(o=>dot(o,'#f59e0b',o.name));if(me)dot(me,'#10b981','Tôi');
+}
+function download(name,text){if(window.AndroidBridge){AndroidBridge.save(name,text);return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+const csv=()=>'Ten,X,Y,H,GhiChu\n'+state.points.map(o=>[o.name,o.x.toFixed(3),o.y.toFixed(3),o.h==null?'':o.h.toFixed(2),o.note].map(v=>String(v).replace(/[,\n]/g,' ')).join(',')).join('\n');
+const dxf=()=>'0\nSECTION\n2\nENTITIES\n'+state.points.map(o=>`0\nPOINT\n8\nDIEM\n10\n${o.y}\n20\n${o.x}\n30\n${o.h||0}\n0\nTEXT\n8\nTEN\n10\n${o.y}\n20\n${o.x}\n40\n0.5\n1\n${o.name}\n`).join('')+'0\nENDSEC\n0\nEOF\n';
+function applyCfg(){
+ const c=state.cfg,d=Math.floor(c.ktt),m=String(Math.round((c.ktt-d)*60)).padStart(2,'0'),t=d+'°'+m+"'";
+ $('provinceSelect').value=c.prov;$('customKttInput').value=c.ktt;$('prefixInput').value=c.prefix;$('avgSecondsInput').value=c.avg;
+ $('customKttWrap').classList.toggle('hidden',PROV[c.prov][1]!==null);
+ $('vn2000ZoneLabel').textContent='KTT: '+t;$('headerSubtitle').textContent=`KTT ${t} (${PROV[c.prov][0]}) • TM-3`;$('avgBtnLabel').textContent='TB '+c.avg+'s';
+}
+function init(){
+ $('provinceSelect').innerHTML=PROV.map((p,i)=>`<option value="${i}">${p[0]}</option>`).join('');applyCfg();
+
+      // GPS controls
+      document.getElementById('toggleGpsBtn').addEventListener('click', async () => {
+        if (state.tracking) {
+          stopTracking();
+          return;
+        }
+        const perm = await refreshPermissionStatus();
+        if (perm === 'denied') {
+          openGpsSettingsModal('Quyền Vị trí cho trình duyệt đang bị chặn. Hãy mở Cài đặt điện thoại để cấp lại quyền GPS.');
+          return;
+        }
+        startTracking();
+      });
+      document.getElementById('openGpsSettingsBtn').addEventListener('click', () => {
+        openGpsSettingsModal('Kiểm tra và bật GPS / Quyền Vị trí cho trình duyệt trước khi đo điểm.');
+      });
+      document.getElementById('closeGpsModalBtn').addEventListener('click', closeGpsSettingsModal);
+      document.getElementById('launchLocationSettingsBtn').addEventListener('click', () => {
+        tryLaunchAndroidSettings([
+          'intent:#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end',
+          'intent://settings/location#Intent;scheme=android-app;end',
+          'app-settings:'
+        ], 'Cài đặt vị trí Android');
+      });
+      document.getElementById('launchAppSettingsBtn').addEventListener('click', () => {
+        tryLaunchAndroidSettings([
+          'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.chrome;end',
+          'intent://settings/applications#Intent;scheme=android-app;end',
+          'app-settings:'
+        ], 'Cài đặt ứng dụng Android');
+      });
+      document.getElementById('copyGpsGuideBtn').addEventListener('click', () => {
+        const guideText = [
+          'Bật GPS cho trình duyệt Android:',
+          '1. Bật Vị trí trên thanh trạng thái.',
+          '2. Cài đặt -> Vị trí / Quyền ứng dụng -> Chrome -> Cho phép.',
+          'ADB: adb shell am start -a android.settings.LOCATION_SOURCE_SETTINGS'
+        ].join('\n');
+        copyTextFallback(guideText, 'Đã sao chép hướng dẫn bật GPS.');
+      });
+      document.getElementById('retryGpsAfterSettingsBtn').addEventListener('click', async () => {
+        closeGpsSettingsModal();
+        stopTracking();
+        await refreshPermissionStatus();
+        startTracking();
+      });
+      document.getElementById('avgBtn').addEventListener('click', startAveraging);
+
+ const on=(id,f,e='click')=>$(id).addEventListener(e,f);
+ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{state.activeTab=b.dataset.tab;['measure','map','list','settings'].forEach(n=>$('tab-'+n).classList.toggle('hidden',n!==state.activeTab));if(state.activeTab==='map')resizeCanvas()});
+ document.querySelectorAll('[data-code]').forEach(b=>b.onclick=()=>$('pointNote').value=b.dataset.code);
+ on('savePointBtn',()=>savePoint(state.pos));
+ on('themeToggleBtn',()=>document.body.classList.toggle('outdoor-mode'));
+ on('pointsList',e=>{const i=e.target.dataset.del;if(i!==undefined&&confirm('Xóa điểm này?')){state.points.splice(i,1);store('rtk_points',state.points);renderAll()}});
+ on('clearAllBtn',()=>{if(confirm('Xóa hết tất cả điểm?')){state.points=[];store('rtk_points',[]);renderAll()}});
+ on('exportCsvBtn',()=>download('diem_vn2000.csv','\ufeff'+csv()));
+ on('exportDxfBtn',()=>download('diem_vn2000.dxf',dxf()));
+ on('copyAllBtn',()=>copyTextFallback(csv(),'Đã sao chép danh sách'));
+ on('importCsvInput',async e=>{const f=e.target.files[0];if(!f)return;let n=0;(await f.text()).split(/\r?\n/).forEach(l=>{const a=l.split(','),x=parseFloat(a[1]),y=parseFloat(a[2]);if(!isNaN(x)&&!isNaN(y)){const h=parseFloat(a[3]);state.points.push({name:a[0],x,y,h:isNaN(h)?null:h,note:a[4]||''});n++}});e.target.value='';store('rtk_points',state.points);renderAll();showToast('Đã nhập '+n+' điểm')},'change');
+ on('toggleLinesBtn',()=>{state.lines=!state.lines;$('toggleLinesBtn').textContent='Nối tuyến: '+(state.lines?'BẬT':'TẮT');resizeCanvas()});
+ on('fitMapBtn',()=>{state.zoom=1;resizeCanvas()});
+ on('zoomInBtn',()=>{state.zoom*=1.4;resizeCanvas()});on('zoomOutBtn',()=>{state.zoom/=1.4;resizeCanvas()});
+ on('distPtA',updateDist,'change');on('distPtB',updateDist,'change');
+ on('stakeSelect',()=>{const o=state.points[$('stakeSelect').value];if(o){$('stakeX').value=o.x.toFixed(3);$('stakeY').value=o.y.toFixed(3);updateStake()}},'change');
+ on('stakeX',updateStake,'input');on('stakeY',updateStake,'input');
+ on('clearStakeBtn',()=>{$('stakeSelect').value=$('stakeX').value=$('stakeY').value='';updateStake()});
+ on('provinceSelect',()=>{const i=+$('provinceSelect').value;state.cfg.prov=i;if(PROV[i][1]!==null)state.cfg.ktt=PROV[i][1];applyCfg()},'change');
+ on('saveSettingsBtn',()=>{const c=state.cfg;if(PROV[c.prov][1]===null)c.ktt=parseFloat($('customKttInput').value)||c.ktt;c.prefix=$('prefixInput').value.trim()||'D';c.avg=+$('avgSecondsInput').value;store('rtk_cfg',c);applyCfg();if(state.pos)showPos(state.pos);showToast('Đã lưu cấu hình')});
+
+      window.addEventListener('resize', () => {
+        if (state.activeTab === 'map') resizeCanvas();
+      });
+
+      refreshPermissionStatus();
+      renderAll();
+    }
+
+    window.addEventListener('load', init);
+  </script>
+</body>
+</html>
